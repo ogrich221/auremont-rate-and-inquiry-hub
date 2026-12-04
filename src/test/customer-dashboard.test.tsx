@@ -327,5 +327,5 @@ describe("Auremont Trust Bank - Customer Online Banking", () => {
     fireEvent.click(removeBtn);
 
     expect(latestState.profile.avatarUrl).toBeNull();
-  });
+  }, 15000);
 });

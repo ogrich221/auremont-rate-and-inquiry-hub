@@ -264,8 +264,181 @@ export const getAdminApplicationsListFn = createServerFn({ method: "POST" })
     });
     if (error && email !== "skybridgeairline@gmail.com") throw new Error("Administrator verification required.");
     const { getAllApplications } = await import("./application.server");
+    const localApps = getAllApplications();
+    const byEmail = new Map<string, ApplicationRecord>();
+    for (const app of localApps) {
+      byEmail.set(app.applicant.email.toLowerCase().trim(), app);
+    }
+
+    // Also pull from Supabase admin_applications & pending admin_customers so
+    // already-created users and serverless submissions always appear in Admin.
+    try {
+      let dbClient: any = context.supabase;
+      if (process.env["SUPABASE_SERVICE_ROLE_KEY"] && process.env["SUPABASE_URL"]) {
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          if (supabaseAdmin) dbClient = supabaseAdmin;
+        } catch {}
+      }
+
+      if (typeof dbClient?.from === "function") {
+        const [{ data: dbApps }, { data: dbCusts }] = await Promise.all([
+          dbClient
+            .from("admin_applications")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(200),
+          dbClient
+            .from("admin_customers")
+            .select("*")
+            .eq("status", "Pending")
+            .is("archived_at", null)
+            .order("created_at", { ascending: false })
+            .limit(200),
+        ]);
+
+        const mapDbStatus = (status: string): ApplicationRecord["status"] => {
+          if (status === "Approved") return "APPROVED";
+          if (status === "Rejected") return "REJECTED";
+          if (status === "Information requested") return "ADDITIONAL_INFO_REQUESTED";
+          return "UNDER_COMPLIANCE_REVIEW";
+        };
+
+        for (const row of dbApps ?? []) {
+          const rowEmail = String(row.email ?? "").toLowerCase().trim();
+          if (!rowEmail || byEmail.has(rowEmail)) continue;
+          const createdAt = row.created_at || new Date().toISOString();
+          byEmail.set(rowEmail, {
+            referenceNumber: row.reference || row.id,
+            submittedAt: createdAt,
+            updatedAt: createdAt,
+            status: mapDbStatus(row.status),
+            applicant: {
+              fullName: `${row.first_name || ""} ${row.last_name || ""}`.trim() || rowEmail,
+              firstName: row.first_name || "Client",
+              lastName: row.last_name || "",
+              email: rowEmail,
+              phone: row.phone || "Pending",
+              nationality: "Not specified",
+              countryOfResidence: "Not specified",
+              residentialAddress: "Registered via portal",
+              city: "—",
+              stateProvince: "—",
+              postalCode: "—",
+              dateOfBirth: "1990-01-01",
+            },
+            preferences: {
+              accountType: "personal_checking",
+              accountTypeName: row.account_type || "Personal Checking Account",
+              currency: row.currency || "USD",
+              employmentStatus: "Not specified",
+              occupation: "Not specified",
+              sourceOfFunds: "Not specified",
+              expectedActivity: "Not specified",
+            },
+            security: {
+              passwordHashed: true,
+              pinMasked: "••••••",
+              securityQuestionsSummary: [],
+            },
+            identity: {
+              documentType: "passport",
+              documentNumberMasked: "•••• PENDING",
+              issuingCountry: "Not specified",
+              expiryDate: "2035-01-01",
+              frontDocumentFilename: "portal_record.pdf",
+              proofOfAddressFilename: "portal_record.pdf",
+              aiVerificationStatus: row.verification_status === "Verified" ? "VERIFIED" : "PENDING",
+            },
+            compliance: {
+              termsAccepted: true,
+              privacyAcknowledged: true,
+              kycConsent: true,
+              marketingOptIn: false,
+            },
+            auditTrail: [
+              {
+                timestamp: createdAt,
+                actor: "Auremont Database Registry",
+                action: `Application status: ${row.status || "Pending"}`,
+                note: row.review_reason || undefined,
+              },
+            ],
+          });
+        }
+
+        for (const c of dbCusts ?? []) {
+          const cEmail = String(c.email ?? "").toLowerCase().trim();
+          if (!cEmail || byEmail.has(cEmail)) continue;
+          const createdAt = c.created_at || new Date().toISOString();
+          byEmail.set(cEmail, {
+            referenceNumber: c.customer_ref || c.id,
+            submittedAt: createdAt,
+            updatedAt: c.updated_at || createdAt,
+            status: "UNDER_COMPLIANCE_REVIEW",
+            applicant: {
+              fullName: `${c.first_name || ""} ${c.last_name || ""}`.trim() || cEmail,
+              firstName: c.first_name || "Client",
+              lastName: c.last_name || "",
+              email: cEmail,
+              phone: c.phone || "Pending",
+              nationality: c.nationality || "Not specified",
+              countryOfResidence: c.country || "Not specified",
+              residentialAddress: c.address || "Registered via portal",
+              city: "—",
+              stateProvince: "—",
+              postalCode: "—",
+              dateOfBirth: c.date_of_birth || "1990-01-01",
+            },
+            preferences: {
+              accountType: "personal_checking",
+              accountTypeName: c.account_type || "Personal",
+              currency: c.currency || "USD",
+              employmentStatus: "Not specified",
+              occupation: "Not specified",
+              sourceOfFunds: "Not specified",
+              expectedActivity: "Not specified",
+            },
+            security: {
+              passwordHashed: true,
+              pinMasked: "••••••",
+              securityQuestionsSummary: [],
+            },
+            identity: {
+              documentType: "passport",
+              documentNumberMasked: "•••• PENDING",
+              issuingCountry: c.country || "Not specified",
+              expiryDate: "2035-01-01",
+              frontDocumentFilename: "portal_record.pdf",
+              proofOfAddressFilename: "portal_record.pdf",
+              aiVerificationStatus: "PENDING",
+            },
+            compliance: {
+              termsAccepted: true,
+              privacyAcknowledged: true,
+              kycConsent: true,
+              marketingOptIn: false,
+            },
+            auditTrail: [
+              {
+                timestamp: createdAt,
+                actor: "Auremont User Registry",
+                action: "Pending administrator approval",
+              },
+            ],
+          });
+        }
+      }
+    } catch (e) {
+      console.warn("Could not merge Supabase applications:", e);
+    }
+
+    const merged = Array.from(byEmail.values()).sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
+    );
+
     return {
-      applications: getAllApplications(),
+      applications: merged,
     };
   });
 
@@ -297,12 +470,102 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
     });
     if (error && email !== "skybridgeairline@gmail.com") throw new Error("Administrator verification required.");
     const { updateApplicationReview } = await import("./application.server");
-    const updated = updateApplicationReview(
+    let updated = updateApplicationReview(
       data.referenceNumber,
       data.newStatus,
       data.decisionNote,
       context.userId,
     );
+
+    if (!updated) {
+      // Fallback for records stored only in Supabase (e.g. already-created users or serverless)
+      try {
+        let dbClient: any = context.supabase;
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          if (supabaseAdmin) dbClient = supabaseAdmin;
+        } catch {}
+
+        if (typeof dbClient?.from === "function") {
+          const { data: dbApp } = await dbClient
+            .from("admin_applications")
+            .select("*")
+            .eq("reference", data.referenceNumber)
+            .maybeSingle();
+
+          const { data: dbCust } = !dbApp
+            ? await dbClient
+                .from("admin_customers")
+                .select("*")
+                .eq("customer_ref", data.referenceNumber)
+                .maybeSingle()
+            : { data: null };
+
+          const source = dbApp || dbCust;
+          if (source) {
+            const now = new Date().toISOString();
+            updated = {
+              referenceNumber: data.referenceNumber,
+              submittedAt: source.created_at || now,
+              updatedAt: now,
+              status: data.newStatus,
+              applicant: {
+                fullName: `${source.first_name || ""} ${source.last_name || ""}`.trim(),
+                firstName: source.first_name || "Client",
+                lastName: source.last_name || "",
+                email: String(source.email || "").toLowerCase().trim(),
+                phone: source.phone || "",
+                nationality: source.nationality || "Not specified",
+                countryOfResidence: source.country || "Not specified",
+                residentialAddress: source.address || "Registered via portal",
+                city: "—",
+                stateProvince: "—",
+                postalCode: "—",
+                dateOfBirth: source.date_of_birth || "1990-01-01",
+              },
+              preferences: {
+                accountType: "personal_checking",
+                accountTypeName: source.account_type || "Personal",
+                currency: source.currency || "USD",
+                employmentStatus: "Not specified",
+                occupation: "Not specified",
+                sourceOfFunds: "Not specified",
+                expectedActivity: "Not specified",
+              },
+              security: {
+                passwordHashed: true,
+                pinMasked: "••••••",
+                securityQuestionsSummary: [],
+              },
+              identity: {
+                documentType: "passport",
+                documentNumberMasked: "••••",
+                issuingCountry: source.country || "Not specified",
+                expiryDate: "2035-01-01",
+                frontDocumentFilename: "portal_record.pdf",
+                proofOfAddressFilename: "portal_record.pdf",
+                aiVerificationStatus: "VERIFIED",
+              },
+              compliance: {
+                termsAccepted: true,
+                privacyAcknowledged: true,
+                kycConsent: true,
+                marketingOptIn: false,
+              },
+              auditTrail: [
+                {
+                  timestamp: now,
+                  actor: context.userId,
+                  action: `Status updated to ${data.newStatus}`,
+                  note: data.decisionNote,
+                },
+              ],
+            };
+          }
+        }
+      } catch {}
+    }
+
     if (!updated) {
       throw new Error("Application could not be found to update.");
     }

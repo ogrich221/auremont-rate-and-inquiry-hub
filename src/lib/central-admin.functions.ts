@@ -81,6 +81,132 @@ export const getAdministratorAccess = createServerFn({ method: "POST" })
     };
   });
 
+async function syncAllAuthAndPendingUsers(client: any) {
+  if (!client) return;
+  try {
+    const [{ data: existingCusts }, { data: existingApps }] = await Promise.all([
+      safeQuery(client.from("admin_customers").select("email, customer_ref"), []),
+      safeQuery(client.from("admin_applications").select("email, reference"), []),
+    ]);
+
+    const custEmails = new Set(
+      (existingCusts ?? []).map((c: any) => String(c.email ?? "").toLowerCase().trim()).filter(Boolean),
+    );
+    const appEmails = new Set(
+      (existingApps ?? []).map((a: any) => String(a.email ?? "").toLowerCase().trim()).filter(Boolean),
+    );
+
+    // 1. Sync any existing Supabase Auth users not yet present in admin_customers / admin_applications
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      if (supabaseAdmin?.auth?.admin?.listUsers) {
+        const { data: authData } = await supabaseAdmin.auth.admin.listUsers({ perPage: 200 });
+        const authUsers = authData?.users ?? [];
+        for (const u of authUsers) {
+          const email = String(u.email ?? "").toLowerCase().trim();
+          if (!email || email === SOLO_ADMIN_EMAIL) continue;
+
+          const metaName = String(
+            u.user_metadata?.["full_name"] || u.user_metadata?.["name"] || email.split("@")[0] || "Client",
+          ).trim();
+          const parts = metaName.split(/\s+/);
+          const firstName = parts[0] || "Client";
+          const lastName = parts.slice(1).join(" ") || "User";
+          const ref = `ATB-USR-${String(u.id || Date.now()).slice(0, 6).toUpperCase()}`;
+          const accountRef = `9481${Math.floor(100000 + Math.random() * 900000)}`;
+
+          if (!custEmails.has(email)) {
+            await supabaseAdmin.from("admin_customers").upsert(
+              {
+                email,
+                first_name: firstName,
+                last_name: lastName,
+                customer_ref: ref,
+                account_ref: accountRef,
+                account_type: "Personal",
+                currency: "USD",
+                status: "Pending",
+                verification_status: "Pending",
+              },
+              { onConflict: "email" },
+            );
+            custEmails.add(email);
+          }
+
+          if (!appEmails.has(email)) {
+            await supabaseAdmin.from("admin_applications").insert({
+              reference: ref,
+              first_name: firstName,
+              last_name: lastName,
+              email,
+              phone: "",
+              account_type: "Personal",
+              currency: "USD",
+              status: "Pending",
+              verification_status: "Pending",
+            });
+            appEmails.add(email);
+          }
+        }
+      }
+    } catch {}
+
+    // 2. Sync any local applications-store.json records not yet in Supabase
+    try {
+      const { getAllApplications } = await import("./application.server");
+      const localApps = getAllApplications();
+      for (const app of localApps) {
+        const email = String(app.applicant.email ?? "").toLowerCase().trim();
+        if (!email || email === SOLO_ADMIN_EMAIL) continue;
+
+        const mappedCustStatus =
+          app.status === "APPROVED" ? "Active" : app.status === "REJECTED" ? "Closed" : "Pending";
+        const mappedAppStatus =
+          app.status === "APPROVED"
+            ? "Approved"
+            : app.status === "REJECTED"
+              ? "Rejected"
+              : app.status === "ADDITIONAL_INFO_REQUESTED"
+                ? "Information requested"
+                : "Pending";
+
+        if (!custEmails.has(email)) {
+          await client.from("admin_customers").upsert(
+            {
+              customer_ref: app.referenceNumber,
+              first_name: app.applicant.firstName,
+              last_name: app.applicant.lastName,
+              email,
+              phone: app.applicant.phone || "",
+              account_type: "Personal",
+              currency: app.preferences.currency || "USD",
+              status: mappedCustStatus,
+              verification_status: app.status === "APPROVED" ? "Verified" : "Pending",
+            },
+            { onConflict: "email" },
+          );
+          custEmails.add(email);
+        }
+
+        if (!appEmails.has(email)) {
+          await client.from("admin_applications").insert({
+            reference: app.referenceNumber,
+            first_name: app.applicant.firstName,
+            last_name: app.applicant.lastName,
+            email,
+            phone: app.applicant.phone || "",
+            account_type: app.preferences.accountTypeName || "Personal",
+            currency: app.preferences.currency || "USD",
+            status: mappedAppStatus,
+            verification_status: "Verified",
+          });
+          appEmails.add(email);
+        }
+      }
+    } catch {}
+  } catch {}
+}
+
 export const getWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -97,6 +223,7 @@ export const getWorkspace = createServerFn({ method: "POST" })
     } catch {}
 
     const client = await getDbClient(context.supabase);
+    await syncAllAuthAndPendingUsers(client);
 
     const [
       summaryResult,
@@ -229,6 +356,7 @@ export const getCustomers = createServerFn({ method: "POST" })
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
+    await syncAllAuthAndPendingUsers(client);
     let q = client.from("admin_customers").select("*", { count: "exact" });
     q = data.status === "Archived" ? q.not("archived_at", "is", null) : q.is("archived_at", null);
     if (data.status !== "All" && data.status !== "Archived") q = q.eq("status", data.status);

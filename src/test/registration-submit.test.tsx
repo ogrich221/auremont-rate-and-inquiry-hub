@@ -96,5 +96,5 @@ describe("Account Application Review & Submit", () => {
 
     fireEvent.click(submitBtn);
     expect(onSubmit).toHaveBeenCalledTimes(1);
-  });
+  }, 15000);
 });

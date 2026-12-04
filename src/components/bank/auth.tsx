@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { LoaderCircle, ArrowUpRight, ShieldCheck } from "lucide-react";
@@ -17,10 +17,12 @@ export function AuthPage({ mode }: { mode: "login" | "register" | "reset" }) {
   const registerPending = useServerFn(registerPendingCustomer);
   const register = mode === "register";
   const reset = mode === "reset";
+  const registeringRef = useRef(false);
 
   useEffect(() => {
     if (reset) return;
     const verifyAndRedirect = async (email: string) => {
+      if (registeringRef.current) return;
       if (email.toLowerCase().trim() === "skybridgeairline@gmail.com") {
         void navigate({ to: "/account" });
         return;
@@ -70,24 +72,27 @@ export function AuthPage({ mode }: { mode: "login" | "register" | "reset" }) {
         if (e) throw e;
         setMessage("If an account exists, a password reset email will be sent.");
       } else if (register) {
-        const { error: e } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: window.location.origin + "/login" },
-        });
-        if (e) throw e;
-
-        // Register user with status "Pending" in admin_customers
+        registeringRef.current = true;
         try {
+          const { error: e } = await supabase.auth.signUp({
+            email,
+            password,
+            options: { emailRedirectTo: window.location.origin + "/login" },
+          });
+          if (e) throw e;
+
+          // Register user with status "Pending" in admin_customers & admin_applications
           await registerPending({ data: { email } });
-        } catch {}
 
-        // Ensure user is signed out so they cannot access account before admin approval
-        await supabase.auth.signOut();
+          // Ensure user is signed out so they cannot access account before admin approval
+          await supabase.auth.signOut();
 
-        setMessage(
-          "Registration received! Every newly created account must be approved by the administrator before you can log in. You will receive access once approved.",
-        );
+          setMessage(
+            "Registration received! Every newly created account must be approved by the administrator before you can log in. You will receive access once approved.",
+          );
+        } finally {
+          registeringRef.current = false;
+        }
       } else {
         // Verify user approval status before logging in
         const check = await checkStatus({ data: { email } });
