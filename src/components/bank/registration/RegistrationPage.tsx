@@ -33,6 +33,7 @@ import { RegistrationSuccess } from "./RegistrationSuccess";
 import { StatusTrackerModal } from "./StatusTrackerModal";
 import { SaveResumeModal } from "./SaveResumeModal";
 import { submitApplicationFn } from "@/lib/application.functions";
+import { supabase } from "@/integrations/supabase/client";
 
 const initialFormData: ApplicationFormData = {
   // Step 1
@@ -244,8 +245,8 @@ export function RegistrationPage() {
       return;
     }
 
-    if (!formData.acceptedTerms || !formData.acknowledgedPrivacy) {
-      setSubmitError("You must accept the Terms and Privacy Policy.");
+    if (!formData.acceptedTerms || !formData.acknowledgedPrivacy || !formData.consentedIdentityCheck) {
+      setSubmitError("You must accept the Terms, Privacy Policy, and Identity & Compliance Screening consent.");
       return;
     }
 
@@ -310,6 +311,22 @@ export function RegistrationPage() {
       });
 
       if (res?.success) {
+        // Provision login credentials in Supabase Auth and immediately sign out so
+        // the applicant must wait for administrator approval before accessing /account.
+        try {
+          await supabase.auth.signUp({
+            email: formData.email.trim().toLowerCase(),
+            password: formData.password,
+            options: {
+              emailRedirectTo:
+                typeof window !== "undefined" ? `${window.location.origin}/login` : undefined,
+            },
+          });
+          await supabase.auth.signOut();
+        } catch {
+          // Do not block application confirmation if auth signUp fails or user already exists
+        }
+
         setSubmittedRef(res.referenceNumber);
         setSubmittedTimestamp(res.submittedAt);
         localStorage.removeItem("auremont_reg_draft");

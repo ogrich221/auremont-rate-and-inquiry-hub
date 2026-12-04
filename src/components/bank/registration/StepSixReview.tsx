@@ -358,6 +358,19 @@ export function StepSixReview({
             </label>
           </div>
 
+          {/* Checkbox 3: Identity & Compliance Screening */}
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="consentedIdentityCheck"
+              checked={!!data.consentedIdentityCheck}
+              onCheckedChange={(checked) => updateData({ consentedIdentityCheck: !!checked })}
+              className="mt-0.5"
+            />
+            <label htmlFor="consentedIdentityCheck" className="text-xs text-foreground/90 leading-relaxed cursor-pointer">
+              I consent to identity verification, AML/KYC screening, and compliance review of my submitted application prior to account activation. <span className="text-destructive">*</span>
+            </label>
+          </div>
+
           {/* Checkbox 4: Optional Marketing */}
           <div className="flex items-start gap-3 pt-2 border-t border-border/60">
             <Checkbox

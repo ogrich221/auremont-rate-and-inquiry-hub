@@ -107,7 +107,7 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
           `${data.firstName} ${data.middleName ? data.middleName + " " : ""}${data.lastName}`.trim(),
         firstName: data.firstName,
         lastName: data.lastName,
-        email: data.email,
+        email: data.email.toLowerCase().trim(),
         phone: `${data.countryCallingCode} ${data.mobilePhone}`,
         nationality: data.nationality,
         countryOfResidence: data.countryOfResidence,
@@ -167,7 +167,7 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
             reference: referenceNumber,
             first_name: data.firstName,
             last_name: data.lastName,
-            email: data.email,
+            email: data.email.toLowerCase().trim(),
             phone: `${data.countryCallingCode} ${data.mobilePhone}`,
             account_type: accountTypeNames[data.preferredAccountType] || data.preferredAccountType,
             currency: data.preferredCurrency,
@@ -271,17 +271,31 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
       throw new Error("Application could not be found to update.");
     }
 
-    if (data.newStatus === "APPROVED") {
-      try {
-        if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_URL) {
-          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-          if (supabaseAdmin && updated) {
+    try {
+      if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_URL) {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (supabaseAdmin && updated) {
+          const mappedAppStatus =
+            data.newStatus === "APPROVED"
+              ? "Approved"
+              : data.newStatus === "REJECTED"
+                ? "Rejected"
+                : data.newStatus === "ADDITIONAL_INFO_REQUESTED"
+                  ? "Information requested"
+                  : "Pending";
+
+          await supabaseAdmin
+            .from("admin_applications")
+            .update({ status: mappedAppStatus })
+            .eq("reference", updated.referenceNumber);
+
+          if (data.newStatus === "APPROVED") {
             await supabaseAdmin.from("admin_customers").upsert(
               {
                 customer_ref: updated.referenceNumber,
                 first_name: updated.applicant.firstName,
                 last_name: updated.applicant.lastName,
-                email: updated.applicant.email,
+                email: updated.applicant.email.toLowerCase().trim(),
                 phone: updated.applicant.phone,
                 nationality: updated.applicant.nationality,
                 country: updated.applicant.countryOfResidence,
@@ -294,9 +308,9 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
             );
           }
         }
-      } catch (e) {
-        console.warn("Could not provision approved customer into admin_customers:", e);
       }
+    } catch (e) {
+      console.warn("Could not sync approved customer to Supabase:", e);
     }
 
     return { success: true, application: updated };
