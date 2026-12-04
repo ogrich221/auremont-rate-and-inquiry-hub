@@ -1,17 +1,12 @@
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import {
   User,
   Camera,
   Edit2,
-  Trash2,
-  Upload,
   CheckCircle2,
   ShieldCheck,
   Lock,
   Mail,
-  Phone,
-  MapPin,
-  Calendar,
   Globe,
   Landmark,
   KeyRound,
@@ -21,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useCustomerBanking } from "../customer-state";
+import { AvatarEditorModal } from "../AvatarEditorModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -31,12 +27,6 @@ export function ProfileView() {
   // Modals
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [editDetailsModalOpen, setEditDetailsModalOpen] = useState(false);
-
-  // Photo Upload State
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [photoError, setPhotoError] = useState("");
 
   // Edit Details Form State
   const [firstName, setFirstName] = useState(profile.firstName);
@@ -51,42 +41,6 @@ export function ProfileView() {
   const [country, setCountry] = useState(profile.residentialAddress.country);
   const [updateSuccessMsg, setUpdateSuccessMsg] = useState("");
   const [formError, setFormError] = useState("");
-
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    setPhotoError("");
-    if (!file) return;
-
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setPhotoError("Please select a valid image file (JPG, PNG, or WebP).");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setPhotoError("Image size must be less than 5 MB.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      setSelectedImage(reader.result as string);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleSavePhoto = () => {
-    if (selectedImage) {
-      updateProfileAvatar(selectedImage);
-      setPhotoModalOpen(false);
-      setSelectedImage(null);
-    }
-  };
-
-  const handleRemovePhoto = () => {
-    removeProfileAvatar();
-    setPhotoModalOpen(false);
-    setSelectedImage(null);
-  };
 
   const handleSavePersonalDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,13 +134,10 @@ export function ProfileView() {
 
             <button
               type="button"
-              onClick={() => {
-                setSelectedImage(profile.avatarUrl);
-                setPhotoError("");
-                setPhotoModalOpen(true);
-              }}
+              onClick={() => setPhotoModalOpen(true)}
               className="absolute bottom-1 right-1 p-2 rounded-full bg-[#101D32] text-[#C6A66B] border border-[#C6A66B]/50 hover:bg-[#172C49] shadow-md transition-transform hover:scale-110 cursor-pointer"
               title="Edit Profile Picture"
+              aria-label="Edit Profile Picture"
             >
               <Camera className="h-4 w-4" />
             </button>
@@ -208,11 +159,7 @@ export function ProfileView() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => {
-              setSelectedImage(profile.avatarUrl);
-              setPhotoError("");
-              setPhotoModalOpen(true);
-            }}
+            onClick={() => setPhotoModalOpen(true)}
             className="w-full text-xs gap-1.5 border-[#C6A66B]/40 hover:border-[#C6A66B]"
           >
             <Camera className="h-3.5 w-3.5 text-[#C6A66B]" />
@@ -434,111 +381,13 @@ export function ProfileView() {
       </div>
 
       {/* EDIT PROFILE PICTURE MODAL */}
-      {photoModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in-50">
-          <div className="bg-background border border-border/80 rounded-xl shadow-2xl max-w-md w-full p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-border/40 pb-3">
-              <h3 className="text-base font-serif font-bold text-foreground">
-                Edit Profile Photograph
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPhotoModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Image Preview & Crop/Zoom Simulation */}
-            <div className="space-y-4 text-center">
-              <div className="w-40 h-40 rounded-full mx-auto overflow-hidden border-2 border-[#C6A66B] shadow-inner bg-muted/60 flex items-center justify-center relative">
-                {selectedImage ? (
-                  <img
-                    src={selectedImage}
-                    alt="Preview"
-                    style={{ transform: `scale(${zoomLevel})` }}
-                    className="w-full h-full object-cover transition-transform"
-                  />
-                ) : (
-                  <User className="h-16 w-16 text-muted-foreground" />
-                )}
-              </div>
-
-              {selectedImage && (
-                <div className="space-y-1 max-w-xs mx-auto">
-                  <span className="text-[11px] text-muted-foreground">Reposition & Zoom</span>
-                  <input
-                    type="range"
-                    min="1"
-                    max="2"
-                    step="0.05"
-                    value={zoomLevel}
-                    onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
-                    className="w-full"
-                  />
-                </div>
-              )}
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleImageSelect}
-                className="hidden"
-              />
-
-              <div className="flex justify-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-xs gap-1.5"
-                >
-                  <Upload className="h-3.5 w-3.5 text-[#C6A66B]" />
-                  <span>{selectedImage ? "Replace Image" : "Upload Image"}</span>
-                </Button>
-
-                {profile.avatarUrl && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleRemovePhoto}
-                    className="text-xs text-rose-500 hover:text-rose-700"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Remove Picture</span>
-                  </Button>
-                )}
-              </div>
-
-              {photoError && <p className="text-xs text-rose-500">{photoError}</p>}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3 border-t border-border/40">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPhotoModalOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleSavePhoto}
-                disabled={!selectedImage}
-                className="bg-[#C6A66B] hover:bg-[#b5955a] text-[#101D32] font-semibold"
-              >
-                Save Profile Picture
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AvatarEditorModal
+        open={photoModalOpen}
+        currentAvatarUrl={profile.avatarUrl}
+        onClose={() => setPhotoModalOpen(false)}
+        onSave={updateProfileAvatar}
+        onRemove={removeProfileAvatar}
+      />
 
       {/* EDIT PERSONAL DETAILS MODAL */}
       {editDetailsModalOpen && (

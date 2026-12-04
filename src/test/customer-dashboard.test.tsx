@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { CustomerProvider, useCustomerBanking } from "../components/bank/customer/customer-state";
 import { OverviewView } from "../components/bank/customer/views/OverviewView";
+import { ProfileView } from "../components/bank/customer/views/ProfileView";
 
 let latestState: ReturnType<typeof useCustomerBanking>;
 
@@ -273,5 +274,58 @@ describe("Auremont Trust Bank - Customer Online Banking", () => {
     });
     const remainingUnread = latestState.notifications.filter((n) => !n.read).length;
     expect(remainingUnread).toBe(0);
+  });
+
+  it("allows users to upload, edit, save, and remove their profile picture in ProfileView", async () => {
+    renderCustomerDashboard(<ProfileView />);
+
+    // Open the editor modal via the Edit Profile Picture button
+    const editButtons = screen.getAllByRole("button", { name: /Edit Profile Picture/i });
+    fireEvent.click(editButtons[0]!);
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/Edit Profile Photograph/i)).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText(/Upload profile picture/i) as HTMLInputElement;
+
+    // Reject invalid file type
+    const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/valid image file/i);
+
+    // Upload valid PNG image
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const validFile = new File([pngBytes], "avatar.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByAltText(/Profile picture preview/i)).toBeInTheDocument();
+    });
+
+    // Adjust zoom and rotate
+    const zoomInBtn = screen.getByRole("button", { name: /Zoom in/i });
+    fireEvent.click(zoomInBtn);
+    expect(screen.getByText("110%")).toBeInTheDocument();
+
+    const rotateBtn = screen.getByRole("button", { name: /Rotate 90/i });
+    fireEvent.click(rotateBtn);
+
+    // Save profile picture
+    const saveBtn = screen.getByRole("button", { name: /Save Profile Picture/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(
+      () => {
+        expect(latestState.profile.avatarUrl).toContain("data:image/png");
+      },
+      { timeout: 3000 },
+    );
+
+    // Re-open editor and remove picture
+    fireEvent.click(screen.getAllByRole("button", { name: /Edit Profile Picture/i })[0]!);
+    const removeBtn = screen.getByRole("button", { name: /Remove Picture/i });
+    fireEvent.click(removeBtn);
+
+    expect(latestState.profile.avatarUrl).toBeNull();
   });
 });
