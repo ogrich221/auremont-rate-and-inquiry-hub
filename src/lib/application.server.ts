@@ -57,6 +57,25 @@ export function getAllApplications(): ApplicationRecord[] {
   return loadApplications();
 }
 
+export function getApplicationByEmail(email: string): ApplicationRecord | null {
+  const normalized = email.trim().toLowerCase();
+  const current = loadApplications();
+  return (
+    current.find((r) => r.applicant.email.trim().toLowerCase() === normalized) ?? null
+  );
+}
+
+export function syncApplicationStatusByEmail(
+  email: string,
+  newStatus: ApplicationStatus,
+  decisionNote: string,
+  actor = "Compliance Administrator",
+): ApplicationRecord | null {
+  const existing = getApplicationByEmail(email);
+  if (!existing) return null;
+  return updateApplicationReview(existing.referenceNumber, newStatus, decisionNote, actor);
+}
+
 export function updateApplicationReview(
   ref: string,
   newStatus: ApplicationStatus,

@@ -159,6 +159,15 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
 
     saveNewApplication(record);
 
+    const emailLower = data.email.toLowerCase().trim();
+    const mappedCustomerAccountType =
+      data.preferredAccountType === "business_account"
+        ? "Business"
+        : data.preferredAccountType === "premium_savings"
+          ? "Wealth"
+          : "Personal";
+    const accountRef = `9481${Math.floor(100000 + Math.random() * 900000)}`;
+
     try {
       if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_URL) {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -167,13 +176,40 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
             reference: referenceNumber,
             first_name: data.firstName,
             last_name: data.lastName,
-            email: data.email.toLowerCase().trim(),
+            email: emailLower,
             phone: `${data.countryCallingCode} ${data.mobilePhone}`,
             account_type: accountTypeNames[data.preferredAccountType] || data.preferredAccountType,
             currency: data.preferredCurrency,
             status: "Pending",
             verification_status: "Verified",
           });
+
+          await supabaseAdmin.from("admin_customers").upsert(
+            {
+              customer_ref: referenceNumber,
+              account_ref: accountRef,
+              first_name: data.firstName,
+              middle_name: data.middleName || "",
+              last_name: data.lastName,
+              email: emailLower,
+              phone: `${data.countryCallingCode} ${data.mobilePhone}`,
+              nationality: data.nationality,
+              country: data.countryOfResidence,
+              address: `${data.residentialAddress}, ${data.city}`,
+              account_type: mappedCustomerAccountType,
+              currency: data.preferredCurrency || "USD",
+              status: "Pending",
+              verification_status: "Pending",
+            },
+            { onConflict: "email" },
+          );
+
+          try {
+            await supabaseAdmin.from("admin_notifications").insert({
+              title: "New Account Application (Pending Approval)",
+              body: `${data.firstName} ${data.lastName} (${emailLower}) submitted application ${referenceNumber} and requires administrator approval.`,
+            });
+          } catch {}
         }
       }
     } catch (e) {
@@ -289,7 +325,13 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
             .update({ status: mappedAppStatus })
             .eq("reference", updated.referenceNumber);
 
-          if (data.newStatus === "APPROVED") {
+          if (data.newStatus === "APPROVED" || data.newStatus === "REJECTED") {
+            const mappedCustomerAccountType =
+              updated.preferences.accountType === "business_account"
+                ? "Business"
+                : updated.preferences.accountType === "premium_savings"
+                  ? "Wealth"
+                  : "Personal";
             await supabaseAdmin.from("admin_customers").upsert(
               {
                 customer_ref: updated.referenceNumber,
@@ -300,9 +342,10 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
                 nationality: updated.applicant.nationality,
                 country: updated.applicant.countryOfResidence,
                 address: `${updated.applicant.residentialAddress}, ${updated.applicant.city}`,
-                account_type: "Personal",
+                account_type: mappedCustomerAccountType,
                 currency: updated.preferences.currency || "USD",
-                status: "Active",
+                status: data.newStatus === "APPROVED" ? "Active" : "Closed",
+                verification_status: data.newStatus === "APPROVED" ? "Verified" : "Rejected",
               },
               { onConflict: "email" },
             );

@@ -424,6 +424,32 @@ export const changeCustomer = createServerFn({ method: "POST" })
         );
       }
     }
+
+    if (data.status === "Active" || data.status === "Closed") {
+      try {
+        const { data: customerRow } = await client
+          .from("admin_customers")
+          .select("email")
+          .eq("id", data.id)
+          .maybeSingle();
+        if (customerRow?.email) {
+          const emailLower = String(customerRow.email).toLowerCase().trim();
+          await client
+            .from("admin_applications")
+            .update({ status: data.status === "Active" ? "Approved" : "Rejected" })
+            .eq("email", emailLower);
+
+          const { syncApplicationStatusByEmail } = await import("./application.server");
+          syncApplicationStatusByEmail(
+            emailLower,
+            data.status === "Active" ? "APPROVED" : "REJECTED",
+            data.reason,
+            context.userId,
+          );
+        }
+      } catch {}
+    }
+
     return { success: true };
   });
 
@@ -882,6 +908,16 @@ export const checkUserLoginStatus = createServerFn({ method: "POST" })
     } catch {}
 
     if (!client) {
+      const { getApplicationByEmail } = await import("./application.server");
+      const localApp = getApplicationByEmail(email);
+      if (localApp && localApp.status !== "APPROVED") {
+        return {
+          allowed: false,
+          status: "Pending",
+          reason:
+            "Your application is currently pending administrator review. You cannot log in until your account is approved.",
+        };
+      }
       return { allowed: true, status: "Active", reason: null };
     }
 
@@ -904,6 +940,12 @@ export const checkUserLoginStatus = createServerFn({ method: "POST" })
           status: "Pending",
           reason: "Your application is currently pending administrator review. You cannot log in until your account is approved.",
         };
+      }
+
+      const { getApplicationByEmail } = await import("./application.server");
+      const localApp = getApplicationByEmail(email);
+      if (localApp && localApp.status === "APPROVED") {
+        return { allowed: true, status: "Active", reason: null };
       }
 
       return {
@@ -946,37 +988,127 @@ export const registerPendingCustomer = createServerFn({ method: "POST" })
     const email = data.email.toLowerCase().trim();
     if (email === SOLO_ADMIN_EMAIL) return { success: true };
 
-    const client = await getDbClient(context.supabase);
-    const nameParts = (data.name || email.split("@")[0] || "Client").split(" ");
+    const client = await getDbClient(context?.supabase);
+    const nameParts = (data.name || email.split("@")[0] || "Client").trim().split(/\s+/);
     const firstName = nameParts[0] || "Client";
     const lastName = nameParts.slice(1).join(" ") || "User";
 
     const customerRef = `ATB-REG-${Date.now().toString().slice(-6)}`;
     const accountRef = `9481${Math.floor(100000 + Math.random() * 900000)}`;
+    const now = new Date().toISOString();
 
-    const { error } = await client.from("admin_customers").upsert(
-      {
-        email,
-        first_name: firstName,
-        last_name: lastName,
-        customer_ref: customerRef,
-        account_ref: accountRef,
-        account_type: "Personal",
-        currency: "USD",
-        status: "Pending",
-        verification_status: "Pending",
-      },
-      { onConflict: "email" },
-    );
+    let dbError: unknown = null;
+
+    if (client) {
+      const { error } = await client.from("admin_customers").upsert(
+        {
+          email,
+          first_name: firstName,
+          last_name: lastName,
+          customer_ref: customerRef,
+          account_ref: accountRef,
+          account_type: "Personal",
+          currency: "USD",
+          status: "Pending",
+          verification_status: "Pending",
+        },
+        { onConflict: "email" },
+      );
+      if (error) dbError = error;
+
+      try {
+        const { data: existingApp } = await client
+          .from("admin_applications")
+          .select("id")
+          .eq("email", email)
+          .maybeSingle();
+
+        if (!existingApp) {
+          await client.from("admin_applications").insert({
+            reference: customerRef,
+            first_name: firstName,
+            last_name: lastName,
+            email,
+            phone: "",
+            account_type: "Personal",
+            currency: "USD",
+            status: "Pending",
+            verification_status: "Pending",
+          });
+        }
+      } catch {}
+
+      try {
+        await client.from("admin_notifications").insert({
+          title: "New User Registered (Pending Approval)",
+          body: `${email} has registered and requires administrator approval before logging in.`,
+        });
+      } catch {}
+    }
 
     try {
-      await client.from("admin_notifications").insert({
-        title: "New User Registered (Pending Approval)",
-        body: `${email} has registered and requires administrator approval before logging in.`,
-      });
+      const { getApplicationByEmail, saveNewApplication } = await import("./application.server");
+      if (!getApplicationByEmail(email)) {
+        saveNewApplication({
+          referenceNumber: customerRef,
+          submittedAt: now,
+          updatedAt: now,
+          status: "UNDER_COMPLIANCE_REVIEW",
+          applicant: {
+            fullName: `${firstName} ${lastName}`.trim(),
+            firstName,
+            lastName,
+            email,
+            phone: "Pending verification",
+            nationality: "Not specified",
+            countryOfResidence: "Not specified",
+            residentialAddress: "Pending onboarding details",
+            city: "Pending",
+            stateProvince: "Pending",
+            postalCode: "Pending",
+            dateOfBirth: "1990-01-01",
+          },
+          preferences: {
+            accountType: "personal_checking",
+            accountTypeName: "Personal Checking Account",
+            currency: "USD",
+            employmentStatus: "Pending",
+            occupation: "Pending",
+            sourceOfFunds: "Pending",
+            expectedActivity: "Pending",
+          },
+          security: {
+            passwordHashed: true,
+            pinMasked: "••••••",
+            securityQuestionsSummary: [],
+          },
+          identity: {
+            documentType: "passport",
+            documentNumberMasked: "•••• PENDING",
+            issuingCountry: "Pending",
+            expiryDate: "2035-01-01",
+            frontDocumentFilename: "pending_registration.pdf",
+            proofOfAddressFilename: "pending_registration.pdf",
+            aiVerificationStatus: "PENDING",
+          },
+          compliance: {
+            termsAccepted: true,
+            privacyAcknowledged: true,
+            kycConsent: true,
+            marketingOptIn: false,
+          },
+          auditTrail: [
+            {
+              timestamp: now,
+              actor: "Auremont Registration Portal",
+              action: "New user registered; pending administrator approval",
+            },
+          ],
+        });
+      }
     } catch {}
 
-    return { success: !error };
+    return { success: !dbError };
   });
 
 export const approveUserCustomer = createServerFn({ method: "POST" })
@@ -1001,6 +1133,22 @@ export const approveUserCustomer = createServerFn({ method: "POST" })
     if (custErr || !customer) {
       throw new Error("Failed to approve user account.");
     }
+
+    try {
+      const emailLower = String(customer.email).toLowerCase().trim();
+      await client
+        .from("admin_applications")
+        .update({ status: "Approved" })
+        .eq("email", emailLower);
+
+      const { syncApplicationStatusByEmail } = await import("./application.server");
+      syncApplicationStatusByEmail(
+        emailLower,
+        "APPROVED",
+        "Administrator approved user account.",
+        context.userId,
+      );
+    } catch {}
 
     try {
       await client.from("admin_audit").insert({

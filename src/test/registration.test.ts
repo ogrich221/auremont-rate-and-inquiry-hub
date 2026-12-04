@@ -6,6 +6,8 @@ import {
 import {
   saveNewApplication,
   getApplicationByRef,
+  getApplicationByEmail,
+  syncApplicationStatusByEmail,
   updateApplicationReview,
 } from "@/lib/application.server";
 import type { ApplicationRecord } from "@/components/bank/registration/types";
@@ -156,6 +158,29 @@ describe("Registration Security and Validation Logic", () => {
       expect(updated?.auditTrail[0]?.action).toBe("Status updated to APPROVED");
       expect(updated?.auditTrail[0]?.actor).toBe("Compliance Director");
       expect(updated?.auditTrail[0]?.note).toContain("Zurich Committee");
+    });
+
+    it("looks up and syncs application status by email case-insensitively", () => {
+      saveNewApplication({
+        ...testRecord,
+        referenceNumber: "ATB-2026-EMAIL-SYNC",
+        status: "UNDER_COMPLIANCE_REVIEW",
+        applicant: {
+          ...testRecord.applicant,
+          email: "new.signup@example.com",
+        },
+      });
+
+      const found = getApplicationByEmail("  NEW.SIGNUP@EXAMPLE.COM ");
+      expect(found?.referenceNumber).toBe("ATB-2026-EMAIL-SYNC");
+
+      const synced = syncApplicationStatusByEmail(
+        "NEW.SIGNUP@EXAMPLE.COM",
+        "APPROVED",
+        "Approved from Users tab",
+        "admin-1",
+      );
+      expect(synced?.status).toBe("APPROVED");
     });
   });
 });

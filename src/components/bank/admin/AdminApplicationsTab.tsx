@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
   Search,
@@ -56,6 +57,7 @@ export function AdminApplicationsTab() {
   const [decisionSuccess, setDecisionSuccess] = useState("");
   const [decisionError, setDecisionError] = useState("");
 
+  const queryClient = useQueryClient();
   const fetchApps = useServerFn(getAdminApplicationsListFn);
   const updateDecision = useServerFn(updateApplicationDecisionFn);
 
@@ -110,6 +112,7 @@ export function AdminApplicationsTab() {
         );
         setDecisionSuccess("Administrative decision recorded in audit trail.");
         setDecisionNote("");
+        void queryClient.invalidateQueries();
       }
     } catch (err) {
       setDecisionError(
