@@ -318,8 +318,9 @@ export function RegistrationPage() {
             email: formData.email.trim().toLowerCase(),
             password: formData.password,
             options: {
-              emailRedirectTo:
-                typeof window !== "undefined" ? `${window.location.origin}/login` : undefined,
+              ...(typeof window !== "undefined"
+                ? { emailRedirectTo: `${window.location.origin}/login` }
+                : {}),
             },
           });
           await supabase.auth.signOut();

@@ -170,8 +170,8 @@ export function SecuritySettings({ profile = false }: { profile?: boolean }) {
           </thead>
           <tbody>
             {data.activities
-              .filter((a) => a.entity_type === "security")
-              .map((a) => (
+              .filter((a: any) => a.entity_type === "security")
+              .map((a: any) => (
                 <tr key={a.id}>
                   <td>{new Date(a.created_at).toLocaleString()}</td>
                   <td>{a.action}</td>

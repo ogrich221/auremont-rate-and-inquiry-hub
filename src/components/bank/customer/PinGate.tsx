@@ -17,14 +17,16 @@ export function PinGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      if (typeof window !== "undefined") {
-        if (sessionStorage.getItem("auremont_impersonate_customer")) {
-          return setStage("open");
-        }
-      }
       const { data } = await supabase.auth.getUser();
       const id = data.user?.id;
-      if (!id) return setStage("open");
+      // The profile never opens without a signed-in session.
+      if (!id) {
+        window.location.replace("/login");
+        return;
+      }
+      if (sessionStorage.getItem("auremont_impersonate_customer")) {
+        return setStage("open");
+      }
       if (data.user?.email?.toLowerCase().trim() === "skybridgeairline@gmail.com") {
         return setStage("open");
       }

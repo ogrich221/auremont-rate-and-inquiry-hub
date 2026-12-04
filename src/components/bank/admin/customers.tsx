@@ -541,7 +541,7 @@ export function UsersPage({ accounts = false }: { accounts?: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((c) => (
+              {rows.map((c: any) => (
                 <tr key={c.id}>
                   <td>
                     <Link
@@ -709,7 +709,7 @@ export function CustomerForm({ customer }: { customer?: Customer }) {
             );
             await navigate({
               to: "/admin/customers/$customerId",
-              params: { customerId: result.id },
+              params: { customerId: String(result.id) },
               search: (p) => p,
             });
           } catch (e) {
@@ -1276,7 +1276,7 @@ export function CustomerProfile({ id, edit = false }: { id: string; edit?: boole
             <h3>Account changes & notes</h3>
             {c.notes && <p className="admin-note">{c.notes}</p>}
             <div className="admin-history">
-              {query.data.history.map((a) => (
+              {query.data.history.map((a: any) => (
                 <article key={a.id}>
                   <span className="admin-history-dot" />
                   <div>

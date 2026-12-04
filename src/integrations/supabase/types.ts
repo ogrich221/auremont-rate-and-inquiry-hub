@@ -31,6 +31,7 @@ export type Database = {
           updated_at: string
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           account_type?: string
           created_at?: string
@@ -85,6 +86,7 @@ export type Database = {
           old_values: Json | null
           reason: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id: string
@@ -135,6 +137,7 @@ export type Database = {
           verification_status: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           account_ref?: string
           account_type?: string
@@ -195,6 +198,7 @@ export type Database = {
           read_at: string | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           entity_id?: string | null
@@ -218,6 +222,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           display_name?: string
           security_notifications?: boolean
@@ -244,6 +249,7 @@ export type Database = {
           status: string
           transaction_type: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           currency: string
@@ -281,6 +287,7 @@ export type Database = {
           email: string
           singleton: boolean
         }
+        ComputedFields: never
         Insert: {
           email: string
           singleton?: boolean
@@ -296,6 +303,7 @@ export type Database = {
           email_hash: string
           last_sent: string
         }
+        ComputedFields: never
         Insert: {
           email_hash: string
           last_sent?: string
@@ -315,6 +323,7 @@ export type Database = {
           name: string
           topic: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -341,6 +350,7 @@ export type Database = {
           pin_hash: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           failed_attempts?: number
@@ -362,6 +372,7 @@ export type Database = {
           singleton: boolean
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           singleton?: boolean
           user_id: string
@@ -375,15 +386,16 @@ export type Database = {
       site_content: {
         Row: {
           key: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           key: string
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           key?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -393,6 +405,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -444,7 +457,7 @@ export type Database = {
         Args: { display_name: string; security_notifications: boolean }
         Returns: undefined
       }
-      admin_summary: { Args: never; Returns: Json }
+      admin_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       administrator_registration_allowed: {
         Args: { candidate_email: string; confirmed: boolean }
         Returns: boolean
@@ -456,8 +469,11 @@ export type Database = {
         }
         Returns: boolean
       }
-      has_security_pin: { Args: never; Returns: boolean }
-      is_primary_administrator: { Args: never; Returns: boolean }
+      has_security_pin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_primary_administrator: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       require_primary_administrator: {
         Args: { recent?: boolean }
         Returns: undefined

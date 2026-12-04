@@ -102,9 +102,9 @@ export function StepFiveIdentity({ data, updateData, errors }: StepFiveProps) {
               Government Document Type <span className="text-destructive">*</span>
             </Label>
             <Select
-              value={data.documentType}
+              value={data.documentType ?? ""}
               onValueChange={(val) =>
-                updateData({ documentType: val as ApplicationFormData["documentType"] })
+                updateData({ documentType: val as NonNullable<ApplicationFormData["documentType"]> })
               }
             >
               <SelectTrigger id="docType">
@@ -146,7 +146,7 @@ export function StepFiveIdentity({ data, updateData, errors }: StepFiveProps) {
               <span>Issuing Jurisdiction <span className="text-destructive">*</span></span>
             </Label>
             <Select
-              value={data.issuingCountry}
+              value={data.issuingCountry ?? ""}
               onValueChange={(val) => updateData({ issuingCountry: val })}
             >
               <SelectTrigger id="issuingCountry">

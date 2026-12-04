@@ -225,7 +225,7 @@ export function AdminPage({ initial }: { initial: SiteData }) {
                   {!inbox || inbox.inquiries.length === 0 ? (
                     <p>No inquiries yet.</p>
                   ) : (
-                    inbox.inquiries.map((r) => (
+                    inbox.inquiries.map((r: any) => (
                       <article className="inbox-entry" key={r.id}>
                         <h3>
                           {r.topic} · {r.name}

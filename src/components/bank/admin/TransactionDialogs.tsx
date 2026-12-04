@@ -77,7 +77,7 @@ export function CreditDebitDialog({
 
   const activeCustomer =
     preselectedCustomer ||
-    data.customers.find((c) => c.id === selectedCustomerId) ||
+    data.customers.find((c: any) => c.id === selectedCustomerId) ||
     data.customers[0];
 
   return (
@@ -212,7 +212,7 @@ export function CreditDebitDialog({
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
                 required
               >
-                {data.customers.map((c) => (
+                {data.customers.map((c: any) => (
                   <option key={c.id} value={c.id}>
                     {fullName(c)} ({c.email}) · {c.customer_ref}
                   </option>

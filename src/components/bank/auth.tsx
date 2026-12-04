@@ -82,7 +82,10 @@ export function AuthPage({ mode }: { mode: "login" | "register" | "reset" }) {
           if (e) throw e;
 
           // Register user with status "Pending" in admin_customers & admin_applications
-          await registerPending({ data: { email } });
+          // Recorded only when a session exists; otherwise the administrator's queue picks it up.
+          try {
+            await registerPending({ data: { email } });
+          } catch {}
 
           // Ensure user is signed out so they cannot access account before admin approval
           await supabase.auth.signOut();
@@ -94,15 +97,6 @@ export function AuthPage({ mode }: { mode: "login" | "register" | "reset" }) {
           registeringRef.current = false;
         }
       } else {
-        // Verify user approval status before logging in
-        const check = await checkStatus({ data: { email } });
-        if (!check.allowed) {
-          throw new Error(
-            check.reason ||
-              "Account pending administrator approval. An administrator must approve your account before you can log in.",
-          );
-        }
-
         const { error: e } = await supabase.auth.signInWithPassword({ email, password });
         if (e) throw e;
 

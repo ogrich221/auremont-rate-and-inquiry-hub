@@ -64,6 +64,13 @@
       "when": 1795771000000,
       "tag": "0008_solo_admin_enforcement",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796414365338,
+      "tag": "0009_restrict_has_role_execution",
+      "breakpoints": true
     }
   ]
 }

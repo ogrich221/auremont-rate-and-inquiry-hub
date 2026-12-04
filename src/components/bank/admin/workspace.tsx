@@ -166,7 +166,7 @@ export function AdminWorkspace() {
     );
   const data = query.data;
   const current = path === "/admin" ? "overview" : (path.split("/")[2] ?? "overview");
-  const unread = data.notifications.filter((n) => !n.read_at).length;
+  const unread = data.notifications.filter((n: any) => !n.read_at).length;
   const name = data.preferences?.display_name ?? "Administrator";
   return (
     <AdminContext.Provider value={{ data, refresh, notify: setMessage }}>
@@ -389,7 +389,7 @@ export function RecentCustomers() {
               </tr>
             </thead>
             <tbody>
-              {data.customers.map((c) => (
+              {data.customers.map((c: any) => (
                 <tr key={c.id}>
                   <td>
                     <Link

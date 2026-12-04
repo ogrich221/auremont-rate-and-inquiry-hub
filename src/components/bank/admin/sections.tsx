@@ -237,7 +237,7 @@ export function Overview() {
             />
           ) : (
             <div className="admin-activity-list">
-              {data.activities.slice(0, 5).map((a) => (
+              {data.activities.slice(0, 5).map((a: any) => (
                 <article key={a.id}>
                   <span className="admin-activity-icon">
                     <Activity />
@@ -294,7 +294,7 @@ export function Applications() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("All");
-  const apps = data.applications.filter((a) => filter === "All" || a.status === filter);
+  const apps = data.applications.filter((a: any) => filter === "All" || a.status === filter);
   return (
     <>
       <div className="admin-glass-tabs">
@@ -369,7 +369,7 @@ export function Applications() {
               </tr>
             </thead>
             <tbody>
-              {apps.map((a) => (
+              {apps.map((a: any) => (
                 <tr key={a.id}>
                   <td className="admin-mono" title={a.reference}>
                     {a.reference.slice(0, 12)}…
@@ -620,7 +620,7 @@ export function Transactions() {
   const [deletingTx, setDeletingTx] = useState<Tables<"admin_transactions"> | null>(null);
 
   const rows = data.transactions.filter(
-    (t) =>
+    (t: any) =>
       (filter === "All" || t.status === filter) &&
       `${t.reference} ${t.customer_id} ${t.provider_reference}`.toLowerCase().includes(search.toLowerCase()),
   );
@@ -685,7 +685,7 @@ export function Transactions() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((t) => (
+              {rows.map((t: any) => (
                 <tr key={t.id}>
                   <td className="admin-mono font-medium">{t.reference}</td>
                   <td className="admin-mono">{t.customer_id.slice(0, 8)}…</td>
@@ -895,7 +895,7 @@ export function Notifications() {
       setError("Notifications could not be updated.");
     }
   }
-  const rows = data.notifications.filter((n) => !unreadOnly || !n.read_at);
+  const rows = data.notifications.filter((n: any) => !unreadOnly || !n.read_at);
   return (
     <>
       <SectionHeading
@@ -905,7 +905,7 @@ export function Notifications() {
         <Button
           variant="outline"
           onClick={() => void read()}
-          disabled={!data.notifications.some((n) => !n.read_at)}
+          disabled={!data.notifications.some((n: any) => !n.read_at)}
         >
           <CheckCheck />
           Mark all as read
@@ -932,7 +932,7 @@ export function Notifications() {
         />
       ) : (
         <div className="admin-notifications">
-          {rows.map((n) => (
+          {rows.map((n: any) => (
             <article key={n.id} className={n.read_at ? "" : "unread"}>
               <span className="admin-activity-icon">
                 <Bell />
@@ -1001,7 +1001,7 @@ export function Reports() {
         await event({ data: { event: "Report exported" } });
         if (kind === "Applications") {
           headers = ["Reference", "Applicant", "Type", "Currency", "Status", "Date"];
-          rows = data.applications.map((a) => [
+          rows = data.applications.map((a: any) => [
             a.reference,
             `${a.first_name} ${a.last_name}`,
             a.account_type,
@@ -1011,7 +1011,7 @@ export function Reports() {
           ]);
         } else if (kind === "Transaction summary") {
           headers = ["Reference", "Type", "Amount", "Currency", "Status", "Date"];
-          rows = data.transactions.map((t) => [
+          rows = data.transactions.map((t: any) => [
             t.reference,
             t.transaction_type,
             t.amount,
@@ -1097,7 +1097,7 @@ export function Reports() {
               </tr>
             </thead>
             <tbody>
-              {data.activities.map((a) => (
+              {data.activities.map((a: any) => (
                 <tr key={a.id}>
                   <td>{new Date(a.created_at).toLocaleString()}</td>
                   <td className="admin-mono">{a.actor_id.slice(0, 8)}</td>

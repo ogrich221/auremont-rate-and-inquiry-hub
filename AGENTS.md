@@ -46,3 +46,4 @@ use the editor.
 - Router-derived sitemap: every route declares staticData.sitemap; private subtrees use "exclude-subtree" so new pages make an explicit search decision.
 - Customer profile is protected by a 6-digit security PIN (hashed in the database, 5 tries then a 15-minute lock); unlock lasts for the browser session.
 - Homepage renders the standard sections in home.tsx; do not swap in an alternate layout without the user asking.
+- Server functions decide administrator access through `admin-guard` (the signed-in account id against the protected administrator records), never the session email; customer-scoped functions take the customer from the session and only a verified administrator may name another customer, so a presented address grants nothing.

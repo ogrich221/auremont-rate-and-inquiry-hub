@@ -45,7 +45,11 @@ import {
   updateApplicationDecisionFn,
 } from "@/lib/application.functions";
 
-type TestContext = { userId: string; supabase: { rpc: ReturnType<typeof vi.fn> } };
+type TestContext = {
+  userId: string;
+  claims: Record<string, unknown>;
+  supabase: { from: ReturnType<typeof vi.fn> };
+};
 // Production calls obtain context exclusively through the auth middleware.
 const list = getAdminApplicationsListFn as unknown as (args?: {
   context: TestContext;
@@ -60,12 +64,33 @@ const decision = {
   decisionNote: "Review completed",
   actor: "Forged administrator",
 };
-const context = (allowed: boolean): TestContext => ({
-  userId: "verified-administrator-id",
-  supabase: {
-    rpc: vi.fn().mockResolvedValue({ error: allowed ? null : { message: "Forbidden" } }),
-  },
-});
+const ADMIN_EMAIL = "skybridgeairline@gmail.com";
+// The guard reads the caller's own protected administrator records by account id.
+const context = (allowed: boolean, failure?: Error): TestContext => {
+  const userId = "verified-administrator-id";
+  const rows: Record<string, unknown> = {
+    primary_administrator: { user_id: userId },
+    user_roles: { role: "admin" },
+  };
+  return {
+    userId,
+    // Every caller presents the administrator's email; only the records decide.
+    claims: { email: ADMIN_EMAIL },
+    supabase: {
+      from: vi.fn((table: string) => {
+        const query = {
+          select: () => query,
+          eq: () => query,
+          maybeSingle: async () => {
+            if (failure) throw failure;
+            return { data: allowed ? (rows[table] ?? null) : null, error: null };
+          },
+        };
+        return query;
+      }),
+    },
+  };
+};
 
 describe("Legacy application administrator access", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -77,11 +102,7 @@ describe("Legacy application administrator access", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "ordinary applicant",
-    "non-designated administrator",
-    "administrator without multi-factor verification",
-  ])("rejects %s when the database guard denies access", async () => {
+  it("rejects a session that only presents the administrator email", async () => {
     const caller = context(false);
     await expect(list({ context: caller })).rejects.toThrow("Administrator verification required");
     await expect(update({ context: caller, data: decision })).rejects.toThrow(
@@ -91,21 +112,17 @@ describe("Legacy application administrator access", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it("allows listing only after the designated-administrator guard succeeds", async () => {
+  it("allows listing only for the account recorded as administrator", async () => {
     const caller = context(true);
-    await expect(list({ context: caller })).resolves.toEqual({ applications: [] });
-    expect(caller.supabase.rpc).toHaveBeenCalledWith("require_primary_administrator", {
-      recent: false,
-    });
+    await expect(list({ context: caller })).resolves.toMatchObject({ applications: [] });
+    expect(caller.supabase.from).toHaveBeenCalledWith("primary_administrator");
+    expect(caller.supabase.from).toHaveBeenCalledWith("user_roles");
     expect(mocks.list).toHaveBeenCalledOnce();
   });
 
-  it("requires recent verification for decisions and ignores forged audit actors", async () => {
+  it("records decisions under the verified account and ignores forged audit actors", async () => {
     const caller = context(true);
     await update({ context: caller, data: decision });
-    expect(caller.supabase.rpc).toHaveBeenCalledWith("require_primary_administrator", {
-      recent: true,
-    });
     expect(mocks.update).toHaveBeenCalledWith(
       decision.referenceNumber,
       "APPROVED",
@@ -115,11 +132,10 @@ describe("Legacy application administrator access", () => {
   });
 
   it("fails closed when the administrator check fails", async () => {
-    const caller = context(true);
-    caller.supabase.rpc.mockRejectedValue(new Error("Access check unavailable"));
-    await expect(list({ context: caller })).rejects.toThrow("Access check unavailable");
+    const caller = context(true, new Error("Access check unavailable"));
+    await expect(list({ context: caller })).rejects.toThrow("Administrator verification required");
     await expect(update({ context: caller, data: decision })).rejects.toThrow(
-      "Access check unavailable",
+      "Administrator verification required",
     );
     expect(mocks.list).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();

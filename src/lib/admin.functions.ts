@@ -2,8 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { ratesSchema, statsSchema, contactsSchema } from "./bank";
 import { z } from "zod";
+import { isVerifiedAdministrator } from "./admin-guard";
 
-const SOLO_ADMIN_EMAIL = "skybridgeairline@gmail.com";
 
 const contentSchema = z.discriminatedUnion("key", [
   z.object({ key: z.literal("rates"), value: ratesSchema }),
@@ -22,14 +22,9 @@ async function getDbClient(fallbackClient: any) {
 export const getAdminData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const userEmail = String(context.claims["email"] ?? "").toLowerCase().trim();
-    if (userEmail !== SOLO_ADMIN_EMAIL) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Primary administrator access is required.");
     }
-
-    try {
-      await context.supabase.rpc("require_primary_administrator", { recent: false });
-    } catch {}
 
     const client = await getDbClient(context.supabase);
     const { data, error } = await client
@@ -45,14 +40,9 @@ export const saveContent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => contentSchema.parse(input))
   .handler(async ({ context, data }) => {
-    const userEmail = String(context.claims["email"] ?? "").toLowerCase().trim();
-    if (userEmail !== SOLO_ADMIN_EMAIL) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Primary administrator access is required.");
     }
-
-    try {
-      await context.supabase.rpc("require_primary_administrator", { recent: false });
-    } catch {}
 
     const client = await getDbClient(context.supabase);
     const { error } = await client

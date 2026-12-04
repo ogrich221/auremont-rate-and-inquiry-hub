@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isVerifiedAdministrator } from "./admin-guard";
 import { z } from "zod";
 import type { ApplicationRecord } from "@/components/bank/registration/types";
 
@@ -169,7 +170,7 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
     const accountRef = `9481${Math.floor(100000 + Math.random() * 900000)}`;
 
     try {
-      if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_URL) {
+      if (process.env["SUPABASE_SERVICE_ROLE_KEY"] && process.env["SUPABASE_URL"]) {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         if (supabaseAdmin) {
           await supabaseAdmin.from("admin_applications").insert({
@@ -184,8 +185,15 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
             verification_status: "Verified",
           });
 
-          await supabaseAdmin.from("admin_customers").upsert(
-            {
+          // A public submission may create a customer record but never replace an existing one.
+          const { data: existingCustomer } = await supabaseAdmin
+            .from("admin_customers")
+            .select("id")
+            .eq("email", emailLower)
+            .limit(1)
+            .maybeSingle();
+          if (!existingCustomer) {
+            await supabaseAdmin.from("admin_customers").insert({
               customer_ref: referenceNumber,
               account_ref: accountRef,
               first_name: data.firstName,
@@ -200,12 +208,11 @@ export const submitApplicationFn = createServerFn({ method: "POST" })
               currency: data.preferredCurrency || "USD",
               status: "Pending",
               verification_status: "Pending",
-            },
-            { onConflict: "email" },
-          );
+            });
+          }
 
           try {
-            await supabaseAdmin.from("admin_notifications").insert({
+            await (supabaseAdmin as any).from("admin_notifications").insert({
               title: "New Account Application (Pending Approval)",
               body: `${data.firstName} ${data.lastName} (${emailLower}) submitted application ${referenceNumber} and requires administrator approval.`,
             });
@@ -254,15 +261,9 @@ export const lookupApplicationStatusFn = createServerFn({ method: "POST" })
 export const getAdminApplicationsListFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const claims = (context as { claims?: Record<string, unknown> }).claims;
-    const email = String(claims?.["email"] ?? "").toLowerCase().trim();
-    if (email && email !== "skybridgeairline@gmail.com") {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
-    const { error } = await context.supabase.rpc("require_primary_administrator", {
-      recent: false,
-    });
-    if (error && email !== "skybridgeairline@gmail.com") throw new Error("Administrator verification required.");
     const { getAllApplications } = await import("./application.server");
     const localApps = getAllApplications();
     const byEmail = new Map<string, ApplicationRecord>();
@@ -460,15 +461,9 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
       .parse(input),
   )
   .handler(async ({ context, data }) => {
-    const claims = (context as { claims?: Record<string, unknown> }).claims;
-    const email = String(claims?.["email"] ?? "").toLowerCase().trim();
-    if (email && email !== "skybridgeairline@gmail.com") {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
-    const { error } = await context.supabase.rpc("require_primary_administrator", {
-      recent: true,
-    });
-    if (error && email !== "skybridgeairline@gmail.com") throw new Error("Administrator verification required.");
     const { updateApplicationReview } = await import("./application.server");
     let updated = updateApplicationReview(
       data.referenceNumber,
@@ -571,7 +566,7 @@ export const updateApplicationDecisionFn = createServerFn({ method: "POST" })
     }
 
     try {
-      if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_URL) {
+      if (process.env["SUPABASE_SERVICE_ROLE_KEY"] && process.env["SUPABASE_URL"]) {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         if (supabaseAdmin && updated) {
           const mappedAppStatus =

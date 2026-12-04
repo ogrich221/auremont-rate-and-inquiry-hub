@@ -11,13 +11,9 @@ import {
   createTransactionSchema,
   updateTransactionSchema,
 } from "./admin-model";
+import { isVerifiedAdministrator, sessionEmail } from "./admin-guard";
 
 export const SOLO_ADMIN_EMAIL = "skybridgeairline@gmail.com";
-
-function isSoloAdmin(claims: Record<string, unknown>) {
-  const email = String(claims["email"] ?? "").toLowerCase().trim();
-  return email === SOLO_ADMIN_EMAIL;
-}
 
 async function getDbClient(fallbackClient: any) {
   try {
@@ -25,22 +21,6 @@ async function getDbClient(fallbackClient: any) {
     if (supabaseAdmin) return supabaseAdmin;
   } catch {}
   return fallbackClient;
-}
-
-async function ensureSoloAdminInDb(userId: string) {
-  try {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    if (supabaseAdmin) {
-      await Promise.allSettled([
-        supabaseAdmin.from("primary_administrator").delete().neq("user_id", userId),
-        supabaseAdmin.from("user_roles").delete().eq("role", "admin").neq("user_id", userId),
-        supabaseAdmin.from("primary_administrator").upsert({ singleton: true, user_id: userId }, { onConflict: "singleton" }),
-        supabaseAdmin.from("user_roles").upsert({ user_id: userId, role: "admin" }, { onConflict: "user_id,role" }),
-      ]);
-    }
-  } catch {
-    // If service role client is not available in local test environment, proceed safely
-  }
 }
 
 async function safeQuery<T extends { data?: any; error?: any; count?: number | null }>(
@@ -52,7 +32,7 @@ async function safeQuery<T extends { data?: any; error?: any; count?: number | n
     if (res && res.error) {
       return { data: fallbackData, count: 0, error: res.error };
     }
-    return res ?? { data: fallbackData, count: 0, error: null };
+    return (res as any) ?? { data: fallbackData, count: 0, error: null };
   } catch (err) {
     return { data: fallbackData, count: 0, error: err };
   }
@@ -61,7 +41,7 @@ async function safeQuery<T extends { data?: any; error?: any; count?: number | n
 export const getAdministratorAccess = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const allowed = isSoloAdmin(context.claims);
+    const allowed = await isVerifiedAdministrator(context);
     if (!allowed) {
       return {
         primary: false,
@@ -70,8 +50,6 @@ export const getAdministratorAccess = createServerFn({ method: "POST" })
         email: String(context.claims["email"] ?? ""),
       };
     }
-
-    await ensureSoloAdminInDb(context.userId);
 
     return {
       primary: true,
@@ -210,13 +188,11 @@ async function syncAllAuthAndPendingUsers(client: any) {
 export const getWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error(
         "Only the designated administrator with password authentication can open this workspace.",
       );
     }
-
-    await ensureSoloAdminInDb(context.userId);
 
     try {
       await context.supabase.rpc("require_primary_administrator", { recent: false });
@@ -352,7 +328,7 @@ export const getCustomers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => listSchema.parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -383,7 +359,7 @@ export const getCustomer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => z.object({ id: z.string().uuid() }).parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -421,7 +397,7 @@ export const saveCustomer = createServerFn({ method: "POST" })
       .parse(v),
   )
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -452,10 +428,10 @@ export const saveCustomer = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       };
       if (data.customer.date_of_birth) {
-        updateData.date_of_birth = data.customer.date_of_birth;
+        updateData["date_of_birth"] = data.customer.date_of_birth;
       }
       if (data.customer.status) {
-        updateData.status = data.customer.status;
+        updateData["status"] = data.customer.status;
       }
 
       const { error: updateErr } = await client
@@ -521,7 +497,7 @@ export const changeCustomer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => statusSchema.parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -539,7 +515,7 @@ export const changeCustomer = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       };
       if (data.archive) {
-        updateData.archived_at = new Date().toISOString();
+        updateData["archived_at"] = new Date().toISOString();
       }
       const { error: directErr } = await client
         .from("admin_customers")
@@ -592,7 +568,7 @@ export const deleteCustomer = createServerFn({ method: "POST" })
       .parse(v),
   )
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -626,7 +602,7 @@ export const createApplication = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => applicationSchema.parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -639,7 +615,7 @@ export const reviewApplication = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => reviewSchema.parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -720,7 +696,7 @@ export const markNotifications = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => z.object({ id: z.string().uuid().optional() }).parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -738,7 +714,7 @@ export const savePreferences = createServerFn({ method: "POST" })
     z.object({ name: z.string().trim().min(1).max(100), notifications: z.boolean() }).parse(v),
   )
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -777,7 +753,7 @@ export const recordAdminEvent = createServerFn({ method: "POST" })
 export const exportCustomers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Unauthorized to export customer records.");
     }
     const client = await getDbClient(context.supabase);
@@ -803,7 +779,7 @@ export const recordCustomerTransaction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => createTransactionSchema.parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -892,7 +868,7 @@ export const updateCustomerTransaction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => updateTransactionSchema.parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -908,12 +884,12 @@ export const updateCustomerTransaction = createServerFn({ method: "POST" })
     }
 
     const updates: Record<string, any> = {};
-    if (data.amount !== undefined) updates.amount = data.amount;
-    if (data.currency !== undefined) updates.currency = data.currency;
-    if (data.status !== undefined) updates.status = data.status;
-    if (data.narration !== undefined) updates.provider_reference = data.narration;
+    if (data.amount !== undefined) updates["amount"] = data.amount;
+    if (data.currency !== undefined) updates["currency"] = data.currency;
+    if (data.status !== undefined) updates["status"] = data.status;
+    if (data.narration !== undefined) updates["provider_reference"] = data.narration;
     if (data.type !== undefined) {
-      updates.transaction_type =
+      updates["transaction_type"] =
         data.type === "Credit"
           ? "Deposit"
           : data.type === "Debit"
@@ -922,9 +898,9 @@ export const updateCustomerTransaction = createServerFn({ method: "POST" })
     }
     if (data.occurred_at !== undefined) {
       try {
-        updates.occurred_at = new Date(data.occurred_at).toISOString();
+        updates["occurred_at"] = new Date(data.occurred_at).toISOString();
       } catch {
-        updates.occurred_at = data.occurred_at;
+        updates["occurred_at"] = data.occurred_at;
       }
     }
 
@@ -963,7 +939,7 @@ export const deleteCustomerTransaction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => z.object({ id: z.string().uuid() }).parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -999,6 +975,7 @@ export const deleteCustomerTransaction = createServerFn({ method: "POST" })
   });
 
 export const getCustomerTransactions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((v) =>
     z
       .object({
@@ -1006,20 +983,16 @@ export const getCustomerTransactions = createServerFn({ method: "POST" })
         email: z.string().email().optional(),
       })
       .optional()
-      .default({}),
+      .default({})
+      .parse(v),
   )
   .handler(async ({ context, data }) => {
-    let client: any = context.supabase;
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      if (supabaseAdmin) client = supabaseAdmin;
-    } catch {}
+    const client = await getDbClient(context.supabase);
+    const isAdmin = await isVerifiedAdministrator(context);
 
-    let targetCustomerId = data?.customerId;
-
-    const emailToLookup =
-      data?.email ||
-      (context.claims?.["email"] ? String(context.claims["email"]) : undefined);
+    // Customers only ever see their own records; only the administrator may name another customer.
+    let targetCustomerId = isAdmin ? data?.customerId : undefined;
+    const emailToLookup = (isAdmin && data?.email) || sessionEmail(context.claims);
 
     if (!targetCustomerId && emailToLookup && client) {
       try {
@@ -1034,19 +1007,16 @@ export const getCustomerTransactions = createServerFn({ method: "POST" })
       } catch {}
     }
 
+    if (!targetCustomerId) return { transactions: [] };
+
     let rows: any[] = [];
     if (client) {
       try {
-        let query = client
+        const query = client
           .from("admin_transactions")
           .select("*")
+          .eq("customer_id", targetCustomerId)
           .order("occurred_at", { ascending: false });
-
-        if (targetCustomerId) {
-          query = query.eq("customer_id", targetCustomerId);
-        } else {
-          query = query.limit(100);
-        }
 
         const { data: resRows } = await query;
         if (resRows) rows = resRows;
@@ -1080,20 +1050,20 @@ export const getCustomerTransactions = createServerFn({ method: "POST" })
   });
 
 export const checkUserLoginStatus = createServerFn({ method: "POST" })
-  .inputValidator((v) => z.object({ email: z.string().email() }).parse(v))
-  .handler(async ({ context, data }) => {
-    const email = data.email.toLowerCase().trim();
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v) => z.object({ email: z.string().email().optional() }).optional().parse(v))
+  .handler(async ({ context }) => {
+    // The status reported is always the signed-in caller's own; a supplied email is ignored.
+    const email = sessionEmail(context.claims);
+    if (!email) {
+      return { allowed: false, status: "Pending", reason: "Sign in to continue." };
+    }
 
-    // Solo admin is always authorized
-    if (email === SOLO_ADMIN_EMAIL) {
+    if (await isVerifiedAdministrator(context)) {
       return { allowed: true, status: "Active", reason: null };
     }
 
-    let client: any = context.supabase;
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      if (supabaseAdmin) client = supabaseAdmin;
-    } catch {}
+    const client: any = await getDbClient(context.supabase);
 
     if (!client) {
       const { getApplicationByEmail } = await import("./application.server");
@@ -1171,12 +1141,17 @@ export const checkUserLoginStatus = createServerFn({ method: "POST" })
   });
 
 export const registerPendingCustomer = createServerFn({ method: "POST" })
-  .inputValidator((v) => z.object({ email: z.string().email(), name: z.string().optional() }).parse(v))
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v) =>
+    z.object({ email: z.string().email().optional(), name: z.string().max(120).optional() }).parse(v),
+  )
   .handler(async ({ context, data }) => {
-    const email = data.email.toLowerCase().trim();
-    if (email === SOLO_ADMIN_EMAIL) return { success: true };
+    // Registration is recorded for the signed-in caller only and never replaces an existing record.
+    const email = sessionEmail(context.claims);
+    if (!email) throw new Error("Sign in to continue.");
+    if (await isVerifiedAdministrator(context)) return { success: true };
 
-    const client = await getDbClient(context?.supabase);
+    const client = await getDbClient(context.supabase);
     const nameParts = (data.name || email.split("@")[0] || "Client").trim().split(/\s+/);
     const firstName = nameParts[0] || "Client";
     const lastName = nameParts.slice(1).join(" ") || "User";
@@ -1188,20 +1163,25 @@ export const registerPendingCustomer = createServerFn({ method: "POST" })
     let dbError: unknown = null;
 
     if (client) {
-      const { error } = await client.from("admin_customers").upsert(
-        {
-          email,
-          first_name: firstName,
-          last_name: lastName,
-          customer_ref: customerRef,
-          account_ref: accountRef,
-          account_type: "Personal",
-          currency: "USD",
-          status: "Pending",
-          verification_status: "Pending",
-        },
-        { onConflict: "email" },
-      );
+      const { data: existingCustomer } = await client
+        .from("admin_customers")
+        .select("id")
+        .eq("email", email)
+        .limit(1)
+        .maybeSingle();
+      if (existingCustomer) return { success: true };
+
+      const { error } = await client.from("admin_customers").insert({
+        email,
+        first_name: firstName,
+        last_name: lastName,
+        customer_ref: customerRef,
+        account_ref: accountRef,
+        account_type: "Personal",
+        currency: "USD",
+        status: "Pending",
+        verification_status: "Pending",
+      });
       if (error) dbError = error;
 
       try {
@@ -1303,7 +1283,7 @@ export const approveUserCustomer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => z.object({ id: z.string().uuid() }).parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -1360,30 +1340,28 @@ export const approveUserCustomer = createServerFn({ method: "POST" })
   });
 
 export const submitCustomerTransfer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (v) =>
       z
         .object({
           email: z.string().email().optional(),
-          recipient: z.string().min(1),
+          recipient: z.string().min(1).max(200),
           amount: z.number().positive(),
-          currency: z.string().default("USD"),
-          type: z.string().default("Domestic Transfer"),
-          description: z.string().default("Transfer"),
-          reference: z.string(),
+          currency: z.string().max(8).default("USD"),
+          type: z.string().max(60).default("Domestic Transfer"),
+          description: z.string().max(300).default("Transfer"),
+          reference: z.string().min(1).max(80),
         })
         .parse(v),
   )
   .handler(async ({ context, data }) => {
-    let client: any = context.supabase;
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      if (supabaseAdmin) client = supabaseAdmin;
-    } catch {}
+    const client: any = await getDbClient(context.supabase);
 
-    const email =
-      data.email ||
-      (context.claims?.["email"] ? String(context.claims["email"]) : undefined);
+    // A transfer is always filed against the signed-in caller's own record;
+    // only the administrator may act for a named customer.
+    const isAdmin = await isVerifiedAdministrator(context);
+    const email = (isAdmin && data.email) || sessionEmail(context.claims);
 
     let customerId = "";
     if (email && client) {
@@ -1397,15 +1375,8 @@ export const submitCustomerTransfer = createServerFn({ method: "POST" })
       } catch {}
     }
 
-    if (!customerId && client) {
-      try {
-        const { data: anyCust } = await client
-          .from("admin_customers")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        if (anyCust) customerId = anyCust.id;
-      } catch {}
+    if (!customerId) {
+      throw new Error("No customer record was found for this account.");
     }
 
     if (client && customerId) {
@@ -1446,7 +1417,7 @@ export const approveTransferTransaction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => z.object({ id: z.string().uuid() }).parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
@@ -1497,7 +1468,7 @@ export const rejectTransferTransaction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => z.object({ id: z.string().uuid(), reason: z.string().optional() }).parse(v))
   .handler(async ({ context, data }) => {
-    if (!isSoloAdmin(context.claims)) {
+    if (!(await isVerifiedAdministrator(context))) {
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
