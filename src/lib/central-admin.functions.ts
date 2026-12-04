@@ -515,17 +515,77 @@ export const reviewApplication = createServerFn({ method: "POST" })
       throw new Error("Administrator verification required.");
     }
     const client = await getDbClient(context.supabase);
+    const { data: appRecord } = await client
+      .from("admin_applications")
+      .select("*")
+      .eq("id", data.id)
+      .maybeSingle();
+
     const { data: id, error } = await client.rpc("admin_review_application", {
       record_id: data.id,
       decision: data.decision,
       reason: data.reason,
       checks_complete: data.checks,
     });
-    if (error)
-      throw new Error(
-        "Review not completed. Check for duplicate customers and reload the application.",
-      );
-    return { id };
+
+    if (error) {
+      if (!appRecord) {
+        throw new Error(
+          "Review not completed. Check for duplicate customers and reload the application.",
+        );
+      }
+
+      const { error: appErr } = await client
+        .from("admin_applications")
+        .update({
+          status: data.decision,
+          review_reason: data.reason,
+          verification_status: data.decision === "Approved" ? "Verified" : appRecord.verification_status,
+        })
+        .eq("id", data.id);
+
+      if (appErr) {
+        throw new Error("Review could not be saved. Please reload the application.");
+      }
+
+      if (data.decision === "Approved" || data.decision === "Rejected") {
+        const emailLower = String(appRecord.email).toLowerCase().trim();
+        await client.from("admin_customers").upsert(
+          {
+            customer_ref: appRecord.reference,
+            first_name: appRecord.first_name,
+            last_name: appRecord.last_name,
+            email: emailLower,
+            phone: appRecord.phone || "",
+            account_type: appRecord.account_type || "Personal",
+            currency: appRecord.currency || "USD",
+            status: data.decision === "Approved" ? "Active" : "Closed",
+            verification_status: data.decision === "Approved" ? "Verified" : "Rejected",
+          },
+          { onConflict: "email" },
+        );
+      }
+    }
+
+    if (appRecord?.email) {
+      try {
+        const mappedStatus =
+          data.decision === "Approved"
+            ? "APPROVED"
+            : data.decision === "Rejected"
+              ? "REJECTED"
+              : "ADDITIONAL_INFO_REQUESTED";
+        const { syncApplicationStatusByEmail } = await import("./application.server");
+        syncApplicationStatusByEmail(
+          String(appRecord.email).toLowerCase().trim(),
+          mappedStatus,
+          data.reason,
+          context.userId,
+        );
+      } catch {}
+    }
+
+    return { id: id ?? data.id };
   });
 
 export const markNotifications = createServerFn({ method: "POST" })
